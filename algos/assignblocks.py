@@ -138,15 +138,50 @@ sequential IDs starting from an anchor position specified by the user.
         if row_idx == -1:
             raise Exception(f"Row field '{row_field}' not found in input layer")
 
-        features = []
+        # Collect features with geometry centroids to support rotated grids
+        raw_features = []
         for f in layer.getFeatures():
             col_val = f.attribute(col_field)
             row_val = f.attribute(row_field)
-            if col_val is not None and row_val is not None:
-                features.append((f.id(), int(col_val), int(row_val)))
+            geom = f.geometry()
+            if col_val is None or row_val is None or geom is None:
+                continue
+            centroid = geom.centroid().asPoint()
+            raw_features.append({
+                'fid': f.id(),
+                'col': int(col_val),
+                'row': int(row_val),
+                'x': centroid.x(),
+                'y': centroid.y()
+            })
 
-        features.sort(key=lambda x: (x[1], x[2]))
+        # Group by rows using y coordinate (tolerance based on smallest y‑spacing)
+        # Determine tolerance as half of the minimum y‑distance between distinct rows
+        y_vals = sorted({feat['y'] for feat in raw_features})
+        y_spacing = min([abs(y_vals[i] - y_vals[i - 1]) for i in range(1, len(y_vals))] or [1])
+        tolerance = y_spacing / 2.0
 
+        rows = []  # list of lists, each inner list holds features belonging to the same visual row
+        for feat in sorted(raw_features, key=lambda f: f['y']):
+            placed = False
+            for row in rows:
+                if abs(row[0]['y'] - feat['y']) <= tolerance:
+                    row.append(feat)
+                    placed = True
+                    break
+            if not placed:
+                rows.append([feat])
+
+        # Sort each row left‑to‑right by x, then reverse every other row for serpentine ordering
+        for idx, row in enumerate(rows):
+            row.sort(key=lambda f: f['x'])
+            if idx % 2 == 1:  # reverse every second row (boustrophedon)
+                row.reverse()
+
+        # Flatten rows to obtain final ordered list of (fid, col, row)
+        features = [(feat['fid'], feat['col'], feat['row']) for row in rows for feat in row]
+
+        # Find the index of the anchor using the original column/row attributes
         target_idx = None
         for i, (fid, col, row) in enumerate(features):
             if col == anchor_col and row == anchor_row:
@@ -197,7 +232,8 @@ sequential IDs starting from an anchor position specified by the user.
                 feat.setAttributes(attrs)
                 mem_features.append(feat)
 
-            mem_layer.dataProvider().addFeatures(mem_features)
+                mem_layer.dataProvider().addFeatures(mem_features)
+            return {self.OUTPUT_LAYER: mem_layer}
             mem_layer.updateExtents()
 
             output = processing.run(
