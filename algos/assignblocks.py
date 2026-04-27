@@ -48,13 +48,41 @@ class AssignBlockIdsAlgorithm(QgsProcessingAlgorithm):
         return "cemeterytools"
 
     def shortHelpString(self):
-        return self.tr("Assign sequential block IDs to cemetery grid based on col_index and row_index")
+        return self.tr("""
+Assign sequential block IDs to cemetery grid polygons using serpentine ordering based on col_index and row_index fields.
+
+Prerequisite: First create a grid using QGIS "Create Grid" tool (Vector → Research Tools → Create Grid).
+The grid must be polygon type and will automatically have col_index and row_index fields.
+
+Usage:
+1. Select the grid layer created by "Create Grid" tool
+2. Set Column Field = col_index, Row Field = row_index
+3. Set Anchor Column/Row to starting grid position, Anchor ID to starting number
+4. Check 'Modify in-place' to update layer, or leave unchecked for new layer
+5. Run - block_id field is added with sequential IDs in zigzag pattern
+        """.strip())
 
     def helpString(self):
         return self.tr("""
-This algorithm assigns sequential block IDs to a cemetery grid based on column and row index fields.
-IDs are assigned by sorting features by column (ascending), then by row (ascending), and assigning
-sequential IDs starting from an anchor position specified by the user.
+Assign sequential block IDs to cemetery grid polygons based on col_index and row_index fields.
+
+Prerequisites:
+- First create a grid using QGIS "Create Grid" tool (Vector → Research Tools → Create Grid)
+- Grid type must be "Rectangle (Polygon)" - this automatically creates col_index and row_index fields
+- Load the resulting grid layer before running this algorithm
+
+Numbering method (serpentine/boustrophedon):
+1. Blocks are grouped into rows using their polygon centroid Y coordinate (supports rotated grids)
+2. Each row is sorted left-to-right by polygon centroid X coordinate
+3. Every other row is reversed to create continuous zigzag numbering
+
+Step-by-step usage:
+1. Create grid with "Create Grid" tool, select the output layer as "Input Layer"
+2. Set "Column Field" to col_index, "Row Field" to row_index (pre-filled by default)
+3. Set "Anchor Column" and "Anchor Row" to the grid position where numbering starts
+4. Set "Anchor ID" to the block ID number for the anchor position (IDs increment sequentially from here)
+5. Check "Modify in-place" to update the input layer, or uncheck to create a new output layer
+6. Run the algorithm - a block_id field will be added with assigned sequential IDs
         """)
 
     def initAlgorithm(self, config=None):
@@ -246,5 +274,7 @@ sequential IDs starting from an anchor position specified by the user.
             return {self.OUTPUT_LAYER: output["OUTPUT"]}
 
     def icon(self):
+        import os
         from qgis.PyQt.QtGui import QIcon
-        return QIcon()
+        icon_path = os.path.join(os.path.dirname(__file__), "..", "icon.svg")
+        return QIcon(icon_path)

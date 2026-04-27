@@ -20,7 +20,9 @@ class CemeteryToolsProvider(QgsProcessingProvider):
         return QCoreApplication.translate("CemeteryToolsProvider", "Cemetery Tools")
 
     def icon(self):
-        return QIcon()
+        import os
+        icon_path = os.path.join(os.path.dirname(__file__), "icon.svg")
+        return QIcon(icon_path)
 
     def longName(self):
         return self.name()
