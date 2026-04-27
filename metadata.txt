@@ -1,0 +1,8 @@
+[general]
+name=Cemetery Tools
+description=Cemetery management tools for QGIS including Assign Block IDs algorithm
+category=Processing
+version=1.0.0
+qgisMinimumVersion=3.40
+author=Your Name
+email=your@email.com
