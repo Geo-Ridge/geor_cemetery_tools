@@ -11,7 +11,9 @@ class CemeteryToolsProvider(QgsProcessingProvider):
 
     def loadAlgorithms(self):
         from .algos.assignblocks import AssignBlockIdsAlgorithm
+        from .algos.assignlots import AssignLotIdsAlgorithm
         self.addAlgorithm(AssignBlockIdsAlgorithm())
+        self.addAlgorithm(AssignLotIdsAlgorithm())
 
     def id(self):
         return "cemeterytools"

@@ -12,10 +12,10 @@ This algorithm assigns sequential block IDs to a cemetery grid based on `col_ind
 ### How it works
 
 1. **Input** – Select a polygon layer containing cemetery grid blocks with `col_index` and `row_index` fields.
-2. **Ordering** – Features are ordered using a serpentine (boustrophedon) pattern:
-   - Rows are detected by grouping features based on their centroid Y coordinates
-   - Within each row, features are sorted left-to-right by X coordinate
-   - Every other row is reversed to create a zigzag ordering pattern
+2. **Ordering** – Features are ordered using a serpentine (boustrophedon) pattern along columns:
+   - Columns are detected by grouping features based on their centroid X coordinates
+   - Within each column, features are sorted top-to-bottom by Y coordinate
+   - Every other column is reversed to create a zigzag ordering pattern along columns
 3. **Anchor position** – Specify an anchor column, anchor row, and anchor ID to control where numbering starts. The algorithm finds the feature matching the anchor's col_index and row_index, then assigns sequential IDs relative to that position.
 4. **Output** – A new `block_id` field is created (or updated) with sequential integer values.
 

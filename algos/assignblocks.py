@@ -4,7 +4,6 @@ Compatible with QGIS 3.40+
 """
 from qgis.PyQt.QtCore import QCoreApplication, QVariant
 from qgis.core import (
-    edit,
     QgsProcessingAlgorithm,
     QgsProcessingParameterVectorLayer,
     QgsProcessingParameterField,
@@ -15,7 +14,6 @@ from qgis.core import (
     QgsField,
     QgsVectorLayer,
 )
-import processing
 
 
 class AssignBlockIdsAlgorithm(QgsProcessingAlgorithm):
@@ -49,7 +47,7 @@ class AssignBlockIdsAlgorithm(QgsProcessingAlgorithm):
 
     def shortHelpString(self):
         return self.tr("""
-Assign sequential block IDs to cemetery grid polygons using serpentine ordering based on col_index and row_index fields.
+Assign sequential block IDs to cemetery grid polygons using serpentine ordering along columns based on col_index and row_index fields.
 
 Prerequisite: First create a grid using QGIS "Create Grid" tool (Vector → Research Tools → Create Grid).
 The grid must be polygon type and will automatically have col_index and row_index fields.
@@ -57,9 +55,10 @@ The grid must be polygon type and will automatically have col_index and row_inde
 Usage:
 1. Select the grid layer created by "Create Grid" tool
 2. Set Column Field = col_index, Row Field = row_index
-3. Set Anchor Column/Row to starting grid position, Anchor ID to starting number
-4. Check 'Modify in-place' to update layer, or leave unchecked for new layer
-5. Run - block_id field is added with sequential IDs in zigzag pattern
+3. Set Anchor Column/Row to match actual col_index/row_index values in your grid
+4. Set Anchor ID to starting block number
+5. Check 'Modify in-place' to update layer, or leave unchecked for new layer
+6. Run - block_id field is added with sequential IDs in zigzag pattern along columns
         """.strip())
 
     def helpString(self):
@@ -72,17 +71,16 @@ Prerequisites:
 - Load the resulting grid layer before running this algorithm
 
 Numbering method (serpentine/boustrophedon):
-1. Blocks are grouped into rows using their polygon centroid Y coordinate (supports rotated grids)
-2. Each row is sorted left-to-right by polygon centroid X coordinate
-3. Every other row is reversed to create continuous zigzag numbering
+1. Blocks are grouped by col_index (columns), then sorted by row_index within each column
+2. Every other column is reversed to create continuous zigzag numbering along columns
 
 Step-by-step usage:
 1. Create grid with "Create Grid" tool, select the output layer as "Input Layer"
 2. Set "Column Field" to col_index, "Row Field" to row_index (pre-filled by default)
-3. Set "Anchor Column" and "Anchor Row" to the grid position where numbering starts
+3. Set "Anchor Column" and "Anchor Row" to match actual col_index/row_index values in your grid
 4. Set "Anchor ID" to the block ID number for the anchor position (IDs increment sequentially from here)
 5. Check "Modify in-place" to update the input layer, or uncheck to create a new output layer
-6. Run the algorithm - a block_id field will be added with assigned sequential IDs
+6. Run the algorithm - a block_id field will be added with assigned sequential IDs along columns
         """)
 
     def initAlgorithm(self, config=None):
@@ -183,31 +181,25 @@ Step-by-step usage:
                 'y': centroid.y()
             })
 
-        # Group by rows using y coordinate (tolerance based on smallest y‑spacing)
-        # Determine tolerance as half of the minimum y‑distance between distinct rows
-        y_vals = sorted({feat['y'] for feat in raw_features})
-        y_spacing = min([abs(y_vals[i] - y_vals[i - 1]) for i in range(1, len(y_vals))] or [1])
-        tolerance = y_spacing / 2.0
+        # Group by col_index (columns), then sort by row_index within each column
+        from collections import defaultdict
+        col_groups = defaultdict(list)
+        for feat in raw_features:
+            col_groups[feat['col']].append(feat)
 
-        rows = []  # list of lists, each inner list holds features belonging to the same visual row
-        for feat in sorted(raw_features, key=lambda f: f['y']):
-            placed = False
-            for row in rows:
-                if abs(row[0]['y'] - feat['y']) <= tolerance:
-                    row.append(feat)
-                    placed = True
-                    break
-            if not placed:
-                rows.append([feat])
+        # Sort columns by col_index, then sort features within each column by row_index
+        cols = []
+        for col_num in sorted(col_groups.keys()):
+            col_features = sorted(col_groups[col_num], key=lambda f: f['row'])
+            cols.append(col_features)
 
-        # Sort each row left‑to‑right by x, then reverse every other row for serpentine ordering
-        for idx, row in enumerate(rows):
-            row.sort(key=lambda f: f['x'])
-            if idx % 2 == 1:  # reverse every second row (boustrophedon)
-                row.reverse()
+        # Reverse every other column for serpentine (boustrophedon) ordering along columns
+        for idx, col in enumerate(cols):
+            if idx % 2 == 1:  # reverse every second column
+                col.reverse()
 
-        # Flatten rows to obtain final ordered list of (fid, col, row)
-        features = [(feat['fid'], feat['col'], feat['row']) for row in rows for feat in row]
+        # Flatten columns to obtain final ordered list of (fid, col, row)
+        features = [(feat['fid'], feat['col'], feat['row']) for col in cols for feat in col]
 
         # Find the index of the anchor using the original column/row attributes
         target_idx = None
@@ -222,21 +214,17 @@ Step-by-step usage:
         base_id = anchor_id_val - target_idx
 
         block_field = "block_id"
-        block_idx = layer_fields.indexFromName(block_field)
+        block_idx = layer.fields().indexFromName(block_field)
         if block_idx == -1:
-            new_field = QgsField(block_field, QVariant.LongLong)
-            layer.dataProvider().addAttributes([new_field])
+            layer.dataProvider().addAttributes([QgsField(block_field, QVariant.LongLong)])
             layer.updateFields()
-            layer_fields = layer.fields()
-            block_idx = layer_fields.indexFromName(block_field)
+            block_idx = layer.fields().indexFromName(block_field)
 
         if inplace:
-            fids_to_update = {}
+            layer.startEditing()
             for i, (fid, col, row) in enumerate(features):
-                fids_to_update[fid] = base_id + i
-            with edit(layer):
-                for fid, new_id in fids_to_update.items():
-                    layer.changeAttributeValue(fid, block_idx, new_id)
+                layer.changeAttributeValue(fid, block_idx, base_id + i)
+            layer.commitChanges()
             return {self.OUTPUT_LAYER: layer}
         else:
             fields_with_block = layer_fields
@@ -260,18 +248,10 @@ Step-by-step usage:
                 feat.setAttributes(attrs)
                 mem_features.append(feat)
 
-                mem_layer.dataProvider().addFeatures(mem_features)
-            return {self.OUTPUT_LAYER: mem_layer}
+            mem_layer.dataProvider().addFeatures(mem_features)
             mem_layer.updateExtents()
 
-            output = processing.run(
-                "native:savefeatures",
-                {"INPUT": mem_layer, "OUTPUT": output_path if output_path else "memory:"},
-                context=context,
-                feedback=feedback,
-            )
-
-            return {self.OUTPUT_LAYER: output["OUTPUT"]}
+            return {self.OUTPUT_LAYER: mem_layer}
 
     def icon(self):
         import os
